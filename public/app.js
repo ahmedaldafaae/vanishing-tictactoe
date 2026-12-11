@@ -671,7 +671,7 @@
           homeMsg(
             err.code === 'full'
               ? 'This game is full. Two players are already playing.'
-              : 'No game with that code. Check the code and try again.'
+              : 'No game with that code. Check the code and use the same link as your friend.'
           );
           return;
         }
@@ -930,7 +930,7 @@
           homeMsg(
             code === 'full'
               ? 'This game is full. Two players are already playing.'
-              : 'No game with that code. Check the code and try again.'
+              : 'No game with that code. Check the code and use the same link as your friend.'
           );
         } else {
           toast(msg.message || 'Something went wrong.');
