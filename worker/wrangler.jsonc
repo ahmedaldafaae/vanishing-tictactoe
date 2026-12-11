@@ -1,0 +1,21 @@
+// Local development only. The Sites deploy does not use this file.
+{
+  "name": "vanishing-tictactoe-local",
+  "main": "app.mjs",
+  "compatibility_date": "2026-10-01",
+  "dev": {
+    "ip": "127.0.0.1",
+    "port": 8787
+  },
+  "assets": {
+    "directory": "../public",
+    "binding": "ASSETS"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vanishing-tictactoe-local",
+      "database_id": "00000000-0000-4000-8000-000000000000"
+    }
+  ]
+}

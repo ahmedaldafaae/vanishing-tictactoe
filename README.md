@@ -1,9 +1,19 @@
 # Vanishing Tic Tac Toe
 
+**Play online: <https://vanishing-tic-tac-toe-4v0jzr.freebuff.site>**
+
 Two-player tic tac toe for a phone or a PC. Each player keeps **three** marks on
 the board. A fourth mark makes the oldest mark vanish.
 
 Play with a friend far away, or pass one phone between two people.
+
+The game runs in two places:
+
+- **Hosted** on Freebuff Sites: `worker/app.mjs` (Cloudflare Worker) with a D1
+database. It needs no sign-in and no server to manage.
+- **On a computer or a Node host** (Docker, Render): `server.js` with WebSocket.
+
+Both use the same page in `public/` and the same rules.
 
 ## The rule
 
@@ -28,6 +38,15 @@ npm start
 
 Open <http://localhost:3000>. The port comes from `PORT`, so `PORT=8080 npm start`
 also works.
+
+The hosted build (Worker + D1) runs locally with Wrangler:
+
+```bash
+npx wrangler dev -c worker/wrangler.jsonc
+```
+
+Open <http://127.0.0.1:8787>. The page sees the Worker API and plays over HTTP
+instead of WebSocket.
 
 To play with a friend on the same network, both open
 `http://<your-computer-ip>:3000`. For a friend in another place, deploy it
@@ -73,6 +92,9 @@ screen and take turns.
 | Path | What it is |
 | --- | --- |
 | `server.js` | Express + WebSocket server. Owns every board and checks every move. |
+| `worker/app.mjs` | The hosted build: same rules on a Cloudflare Worker, rooms in D1. |
+| `worker/wrangler.jsonc` | Local Wrangler config for the hosted build. |
+| `sites.manifest.json` | Freebuff Sites deploy manifest. |
 | `public/game-core.js` | The rules (three marks, vanish, win). Used by the server and the browser. |
 | `public/index.html` | Home screen and game screen. |
 | `public/style.css` | All styles. No images, no external fonts. |
@@ -84,12 +106,22 @@ screen and take turns.
 ## Test it
 
 ```bash
-PORT=3100 npm start            # in one terminal
-node test/smoke-test.js        # in another terminal (URL=http://host:port also works)
+# Node server
+PORT=3100 npm start
+node test/smoke-test.js
+
+# Hosted build
+npx wrangler dev -c worker/wrangler.jsonc
+node test/http-smoke-test.js
 ```
+
+`URL=http://host:port` points either test at another server.
 
 ## Limits
 
-Rooms live in the memory of one server process. A restart removes the rooms, and
-the game does not run on more than one server instance. There is no database and
-no account.
+- **Hosted build:** a player's seat looks empty after 12 seconds without a poll,
+  so the other player can see "Opponent left". Moves arrive in about one second
+  (the page polls). Rooms are removed after 6 hours with no moves.
+- **Node build:** rooms live in the memory of one process. A restart removes the
+  rooms, and the game does not run on more than one server instance.
+- No accounts, no sign-in. A room code is the only key, so share it with care.

@@ -1,0 +1,13 @@
+{
+  "entrypoint": "app.mjs",
+  "compatibilityDate": "2026-10-01",
+  "modules": [
+    {
+      "name": "app.mjs",
+      "type": "esm",
+      "path": "worker/app.mjs"
+    }
+  ],
+  "assetsDirectory": "public",
+  "spa": false
+}

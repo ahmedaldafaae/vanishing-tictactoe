@@ -63,6 +63,8 @@
     overlayRound: null,
     overlayTimer: null,
     overSubBase: '',
+    transport: null,
+    pollTimer: null,
     busy: false,
     tokens: {},
   };
@@ -546,6 +548,191 @@
   /* Online play                                                       */
   /* ---------------------------------------------------------------- */
 
+  /*
+   * Two transports:
+   * - 'ws'   the Node server in server.js (WebSocket)
+   * - 'http' the hosted Worker on Sites (small HTTP calls + polling)
+   * The page asks /api/ping once and picks one.
+   */
+
+  function apiFetch(path, payload, method) {
+    var init = { cache: 'no-store', credentials: 'same-origin' };
+    if (payload) {
+      init.method = method || 'POST';
+      init.headers = { 'Content-Type': 'application/json' };
+      init.body = JSON.stringify(payload);
+    } else if (method) {
+      init.method = method;
+    }
+    return fetch(path, init).then(function (res) {
+      return res
+        .json()
+        .catch(function () {
+          return {};
+        })
+        .then(function (value) {
+          if (!res.ok) {
+            var error = new Error(value.code || 'http-' + res.status);
+            error.code = value.code || 'http-' + res.status;
+            error.state = value.state;
+            throw error;
+          }
+          return value;
+        });
+    });
+  }
+
+  function detectTransport() {
+    if (S.transport) return Promise.resolve(S.transport);
+    return fetch('/api/ping', { cache: 'no-store' })
+      .then(function (res) {
+        return res.ok ? res.json() : null;
+      })
+      .catch(function () {
+        return null;
+      })
+      .then(function (value) {
+        S.transport = value && value.transport === 'http' ? 'http' : 'ws';
+        return S.transport;
+      });
+  }
+
+  function stopPolling() {
+    clearTimeout(S.pollTimer);
+    S.pollTimer = null;
+  }
+
+  function pollSoon(delay) {
+    stopPolling();
+    if (S.leaving || S.mode !== 'online' || S.transport !== 'http' || !S.room) return;
+    S.pollTimer = setTimeout(pollState, delay);
+  }
+
+  function pollState() {
+    S.pollTimer = null;
+    if (S.leaving || S.mode !== 'online' || !S.room || S.transport !== 'http') return;
+    var token = tokenFor(S.room);
+    apiFetch(
+      '/api/state?room=' + encodeURIComponent(S.room) + '&token=' + encodeURIComponent(token),
+      null,
+      'GET'
+    )
+      .then(function (msg) {
+        applyState(msg.state);
+        if (!els.game.classList.contains('active')) showGame();
+        render();
+        var mine = S.state.status === 'playing' && S.state.turn === S.you;
+        pollSoon(document.visibilityState === 'hidden' ? 6000 : mine ? 3000 : 1200);
+      })
+      .catch(function (err) {
+        if (err.code === 'no-room' || err.code === 'no-seat') {
+          toast('This game is gone. Start a new one.');
+          leaveOnline(true);
+          return;
+        }
+        pollSoon(2500);
+      });
+  }
+
+  function httpConnect(opts) {
+    var silent = Boolean(opts.silent);
+    S.leaving = false;
+    S.mode = 'online';
+    if (opts.room) S.room = String(opts.room).toUpperCase();
+    if (!silent) {
+      setBusy(true, opts.create ? 'Creating…' : 'Joining…');
+      homeMsg(opts.create ? 'Creating a game…' : 'Looking for room ' + (opts.room || '…'));
+    }
+    var payload = opts.create ? {} : { room: opts.room, token: opts.token || tokenFor(opts.room) };
+    apiFetch(opts.create ? '/api/create' : '/api/join', payload)
+      .then(function (msg) {
+        S.joined = true;
+        S.everPresent = { X: false, O: false };
+        saveToken(msg.state.room, msg.token);
+        applyState(msg.state);
+        setBusy(false);
+        homeMsg('');
+        setRoomUrl(msg.state.room);
+        showGame();
+        render();
+        pollSoon(400);
+      })
+      .catch(function (err) {
+        setBusy(false);
+        if (err.code === 'full' || err.code === 'no-room') {
+          S.mode = null;
+          S.room = null;
+          S.state = null;
+          S.you = null;
+          S.joined = false;
+          clearBoardDom();
+          setRoomUrl(null);
+          showHome();
+          homeMsg(
+            err.code === 'full'
+              ? 'This game is full. Two players are already playing.'
+              : 'No game with that code. Check the code and try again.'
+          );
+          return;
+        }
+        showHome();
+        homeMsg('Cannot reach the game server. Try again.');
+      });
+  }
+
+  function httpMove(cell) {
+    if (!S.room) return;
+    apiFetch('/api/move', { room: S.room, token: tokenFor(S.room), cell: cell })
+      .then(function (msg) {
+        applyState(msg.state);
+        render();
+        pollSoon(600);
+      })
+      .catch(function (err) {
+        if (err.code) toast(rejectText(err.code));
+        if (err.state) {
+          applyState(err.state);
+          render();
+        }
+        pollSoon(900);
+      });
+  }
+
+  function httpRematch() {
+    if (!S.room) return;
+    apiFetch('/api/rematch', { room: S.room, token: tokenFor(S.room) })
+      .then(function (msg) {
+        applyState(msg.state);
+        render();
+        pollSoon(400);
+      })
+      .catch(function (err) {
+        if (err.code) toast(rejectText(err.code));
+      });
+  }
+
+  function httpLeave() {
+    if (!S.room) return;
+    try {
+      fetch('/api/leave', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ room: S.room, token: tokenFor(S.room) }),
+        keepalive: true,
+        cache: 'no-store',
+      });
+    } catch (err) {
+      /* ignore */
+    }
+  }
+
+  function connect(opts) {
+    detectTransport().then(function (transport) {
+      if (transport === 'http') httpConnect(opts);
+      else connectWs(opts);
+    });
+  }
+
   function send(msg) {
     if (!S.ws || S.ws.readyState !== 1) return false;
     S.ws.send(JSON.stringify(msg));
@@ -569,7 +756,11 @@
 
   function leaveOnline(closeOnly) {
     S.leaving = true;
-    if (!closeOnly) send({ type: 'leave' });
+    stopPolling();
+    if (!closeOnly) {
+      if (S.transport === 'http') httpLeave();
+      else send({ type: 'leave' });
+    }
     closeSocket();
     S.joined = false;
     S.mode = null;
@@ -589,7 +780,7 @@
     showHome();
   }
 
-  function connect(opts) {
+  function connectWs(opts) {
     var silent = Boolean(opts.silent);
     if (S.ws) {
       // Keep the old handler from reconnecting when we replace the socket.
@@ -665,7 +856,7 @@
     var wait = Math.min(1200 * S.retries, 5000);
     setTimeout(function () {
       if (S.leaving || S.ws || !S.room || S.mode !== 'online') return;
-      connect({ room: S.room, token: tokenFor(S.room), silent: true });
+      connectWs({ room: S.room, token: tokenFor(S.room), silent: true });
     }, wait);
   }
 
@@ -755,6 +946,7 @@
     if (code === 'not-your-turn') return 'Not your turn yet.';
     if (code === 'cell-taken') return 'That cell is taken.';
     if (code === 'round-over') return 'The round is over.';
+    if (code === 'busy') return 'The game is busy. Try again.';
     return 'That move did not work.';
   }
 
@@ -774,15 +966,19 @@
       return;
     }
 
-    if (!S.ws || S.ws.readyState !== 1) {
-      toast('You are offline. Reconnecting…');
-      return;
-    }
     if (S.you !== S.state.turn) {
       toast('Wait for ' + S.state.turn + '.');
       return;
     }
     if (S.state.board[index]) return;
+    if (S.transport === 'http') {
+      httpMove(index);
+      return;
+    }
+    if (!S.ws || S.ws.readyState !== 1) {
+      toast('You are offline. Reconnecting…');
+      return;
+    }
     send({ type: 'move', cell: index });
   }
 
@@ -865,6 +1061,12 @@
       render();
       return;
     }
+    if (S.transport === 'http') {
+      els.again.disabled = true;
+      els.again.textContent = 'Waiting for your friend…';
+      httpRematch();
+      return;
+    }
     if (send({ type: 'rematch' })) {
       els.again.disabled = true;
       els.again.textContent = 'Waiting for your friend…';
@@ -887,9 +1089,17 @@
   });
 
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible' && S.mode === 'online' && S.room && !S.ws && !S.leaving) {
-      connect({ room: S.room, token: tokenFor(S.room), silent: true });
+    if (document.visibilityState !== 'visible') return;
+    if (S.mode !== 'online' || !S.room || S.leaving) return;
+    if (S.transport === 'http') {
+      if (!S.pollTimer) pollState();
+      return;
     }
+    if (!S.ws) connectWs({ room: S.room, token: tokenFor(S.room), silent: true });
+  });
+
+  window.addEventListener('pagehide', function () {
+    if (S.mode === 'online' && S.transport === 'http' && S.room && !S.leaving) httpLeave();
   });
 
   window.addEventListener('resize', function () {
