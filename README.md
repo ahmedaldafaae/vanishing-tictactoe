@@ -24,6 +24,9 @@ Both use the same page in `public/` and the same rules.
   card says "next mark vanishes".
 - Three in a row (row, column or diagonal) wins the round. The winning line is
   drawn on the board.
+- A round lasts five minutes. The clock starts with the first mark, and the
+  screen shows the time left next to the turn. If no one gets three in a row in
+  time, the round stops with "Time up", and "Play again" starts a new one.
 - A fourth mark that completes a line wins at once. The vanish step does not
   happen on that move.
 - After a win, both players must press "Play again". The new round starts with X.
@@ -102,6 +105,7 @@ screen and take turns.
 | `public/manifest.webmanifest`, `public/icon.svg` | Add to home screen on a phone. |
 | `Dockerfile`, `render.yaml` | Deployment. |
 | `test/smoke-test.js` | Two-client server test. |
+| `test/clock-test.js` | The five minute clock, without waiting five minutes. |
 
 ## Test it
 
@@ -116,6 +120,8 @@ node test/http-smoke-test.js
 ```
 
 `URL=http://host:port` points either test at another server.
+
+`node test/clock-test.js` checks the round clock. It needs no server.
 
 ## Limits
 

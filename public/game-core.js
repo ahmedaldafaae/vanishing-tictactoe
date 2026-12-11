@@ -19,6 +19,9 @@
 
   const MAX_MARKS = 3;
 
+  /** A round stops after this long. */
+  const ROUND_MS = 5 * 60 * 1000;
+
   const LINES = [
     [0, 1, 2],
     [3, 4, 5],
@@ -30,19 +33,39 @@
     [2, 4, 6],
   ];
 
-  /** A fresh round. X always starts. */
+  /** A fresh round. X always starts. The clock starts on the first mark. */
   function newRound() {
     return {
       board: new Array(9).fill(null),
       // Placed cells per player, oldest first.
       queues: { X: [], O: [], },
       turn: 'X',
-      status: 'playing', // 'playing' | 'won' | 'draw'
+      status: 'playing', // 'playing' | 'won' | 'draw' | 'timeup'
       winner: null,
       line: null,
       lastPlaced: null,
       lastVanished: null,
+      startedAt: null,
     };
+  }
+
+  /** Milliseconds left in this round. A round with no moves has full time. */
+  function timeLeft(state, now) {
+    const at = typeof now === 'number' ? now : Date.now();
+    if (!state || !state.startedAt) return ROUND_MS;
+    return Math.max(0, state.startedAt + ROUND_MS - at);
+  }
+
+  /** End the round when the clock is done. Returns the same state if it is not. */
+  function expire(state, now) {
+    if (!state || state.status !== 'playing' || !state.startedAt) return state;
+    const at = typeof now === 'number' ? now : Date.now();
+    if (at < state.startedAt + ROUND_MS) return state;
+    return Object.assign({}, state, {
+      board: state.board.slice(),
+      queues: { X: state.queues.X.slice(), O: state.queues.O.slice() },
+      status: 'timeup',
+    });
   }
 
   function other(mark) {
@@ -65,8 +88,10 @@
    * Returns { ok: true, state } or { ok: false, error }.
    * error: 'round-over' | 'not-your-turn' | 'bad-cell' | 'cell-taken'
    */
-  function applyMove(state, mark, cell) {
+  function applyMove(state, mark, cell, now) {
     if (!state || state.status !== 'playing') return { ok: false, error: 'round-over' };
+    const at = typeof now === 'number' ? now : Date.now();
+    if (state.startedAt && at >= state.startedAt + ROUND_MS) return { ok: false, error: 'time-up' };
     if (state.turn !== mark) return { ok: false, error: 'not-your-turn' };
     if (typeof cell !== 'number' || !Number.isInteger(cell) || cell < 0 || cell > 8) {
       return { ok: false, error: 'bad-cell' };
@@ -82,9 +107,11 @@
       line: null,
       lastPlaced: cell,
       lastVanished: null,
+      startedAt: state.startedAt,
     };
 
-    // 1. Place the new mark.
+    // 1. Place the new mark. The first mark of the round starts the clock.
+    if (!next.startedAt) next.startedAt = at;
     next.board[cell] = mark;
     next.queues[mark].push(cell);
 
@@ -127,5 +154,16 @@
     return queue.length >= MAX_MARKS ? queue[0] : null;
   }
 
-  return { MAX_MARKS, LINES, newRound, other, findWin, applyMove, nextToVanish };
+  return {
+    MAX_MARKS,
+    ROUND_MS,
+    LINES,
+    newRound,
+    other,
+    findWin,
+    applyMove,
+    nextToVanish,
+    timeLeft,
+    expire,
+  };
 });

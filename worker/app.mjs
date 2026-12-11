@@ -7,6 +7,7 @@
  */
 
 const MAX_MARKS = 3;
+const ROUND_MS = 5 * 60 * 1000; // a round stops after five minutes
 const PRESENT_MS = 12000; // a seat with no poll for this long looks empty
 const SEAT_IDLE_MS = 45000; // a silent seat can be taken by a new player
 const BEAT_MS = 4000; // one presence write per seat at most this often
@@ -55,8 +56,10 @@ function findWin(board, mark) {
 }
 
 /** Apply one move. Pure. Returns { ok: true, state } or { ok: false, error }. */
-function applyMove(state, mark, cell) {
+function applyMove(state, mark, cell, now) {
   if (!state || state.status !== 'playing') return { ok: false, error: 'round-over' };
+  const at = typeof now === 'number' ? now : Date.now();
+  if (state.startedAt && at >= state.startedAt + ROUND_MS) return { ok: false, error: 'time-up' };
   if (state.turn !== mark) return { ok: false, error: 'not-your-turn' };
   if (typeof cell !== 'number' || !Number.isInteger(cell) || cell < 0 || cell > 8) {
     return { ok: false, error: 'bad-cell' };
@@ -72,8 +75,11 @@ function applyMove(state, mark, cell) {
     line: null,
     lastPlaced: cell,
     lastVanished: null,
+    startedAt: state.startedAt || null,
   };
 
+  // The first mark of the round starts the clock.
+  if (!next.startedAt) next.startedAt = at;
   next.board[cell] = mark;
   next.queues[mark].push(cell);
 
@@ -129,9 +135,16 @@ async function ensureSchema(env) {
       'seeno INTEGER NOT NULL,' +
       'readyx INTEGER NOT NULL,' +
       'readyo INTEGER NOT NULL,' +
+      'started_at INTEGER,' +
       'created_at INTEGER NOT NULL,' +
       'updated_at INTEGER NOT NULL)'
   );
+  // Rooms made before the clock existed have no started_at column.
+  try {
+    await env.DB.exec('ALTER TABLE rooms ADD COLUMN started_at INTEGER');
+  } catch (err) {
+    /* the column is already there */
+  }
   schemaReady = true;
 }
 
@@ -160,6 +173,7 @@ function roundFromRow(row) {
     line: row.line ? row.line.split(',').map(Number) : null,
     lastPlaced: row.last_placed === null ? null : row.last_placed,
     lastVanished: row.last_vanished === null ? null : row.last_vanished,
+    startedAt: typeof row.started_at === 'number' ? row.started_at : null,
   };
 }
 
@@ -173,6 +187,7 @@ function emptyRound() {
     line: null,
     lastPlaced: null,
     lastVanished: null,
+    startedAt: null,
   };
 }
 
@@ -182,16 +197,21 @@ function stateFor(row, you, now) {
   if (round.queues.X.length >= MAX_MARKS) oldest.X = round.queues.X[0];
   if (round.queues.O.length >= MAX_MARKS) oldest.O = round.queues.O[0];
   const present = (token, seen) => Boolean(token) && now - seen < PRESENT_MS;
+  const startedAt = typeof row.started_at === 'number' ? row.started_at : null;
+  const timeUp = startedAt !== null && now >= startedAt + ROUND_MS;
   return {
     room: row.code,
     you: you || null,
     board: round.board,
     turn: round.turn,
-    status: round.status,
+    status: row.status === 'playing' && timeUp ? 'timeup' : row.status,
     winner: round.winner,
     line: round.line,
     lastPlaced: round.lastPlaced,
     lastVanished: round.lastVanished,
+    startedAt,
+    timeLeftMs: startedAt === null ? ROUND_MS : Math.max(0, startedAt + ROUND_MS - now),
+    roundMs: ROUND_MS,
     oldest,
     counts: { X: round.queues.X.length, O: round.queues.O.length },
     present: { X: present(row.seatx, row.seenx), O: present(row.seato, row.seeno) },
@@ -293,6 +313,14 @@ async function readState(env, url) {
   if (!you) return failure('no-seat', 403);
 
   const now = Date.now();
+  if (row.status === 'playing' && row.started_at && now >= row.started_at + ROUND_MS) {
+    await env.DB.prepare('UPDATE rooms SET status = ?, readyx = 0, readyo = 0, updated_at = ? WHERE code = ?')
+      .bind('timeup', now, code)
+      .run();
+    row.status = 'timeup';
+    row.readyx = 0;
+    row.readyo = 0;
+  }
   const seen = you === 'X' ? row.seenx : row.seeno;
   if (now - seen > BEAT_MS) {
     await env.DB.prepare(you === 'X' ? 'UPDATE rooms SET seenx = ? WHERE code = ?' : 'UPDATE rooms SET seeno = ? WHERE code = ?')
@@ -315,6 +343,15 @@ async function makeMove(env, payload) {
     const you = seatOf(row, token);
     if (!you) return failure('no-seat', 403);
 
+    const at = Date.now();
+    if (row.status === 'playing' && row.started_at && at >= row.started_at + ROUND_MS) {
+      await env.DB.prepare('UPDATE rooms SET status = ?, readyx = 0, readyo = 0, updated_at = ? WHERE code = ?')
+        .bind('timeup', at, code)
+        .run();
+      const ended = await getRoom(env, code);
+      return json({ type: 'rejected', code: 'time-up', state: stateFor(ended, you, Date.now()) }, 409);
+    }
+
     const round = roundFromRow(row);
     const result = applyMove(round, you, cell);
     if (!result.ok) {
@@ -324,7 +361,7 @@ async function makeMove(env, payload) {
     const next = result.state;
     const now = Date.now();
     const update = await env.DB.prepare(
-      'UPDATE rooms SET board = ?, qx = ?, qo = ?, turn = ?, status = ?, winner = ?, line = ?, last_placed = ?, last_vanished = ?, version = version + 1, updated_at = ?, readyx = 0, readyo = 0, seenx = ?, seeno = ? WHERE code = ? AND version = ?'
+      'UPDATE rooms SET board = ?, qx = ?, qo = ?, turn = ?, status = ?, winner = ?, line = ?, last_placed = ?, last_vanished = ?, started_at = ?, version = version + 1, updated_at = ?, readyx = 0, readyo = 0, seenx = ?, seeno = ? WHERE code = ? AND version = ?'
     )
       .bind(
         next.board.map((c) => (c === 'X' ? 'x' : c === 'O' ? 'o' : '-')).join(''),
@@ -336,6 +373,7 @@ async function makeMove(env, payload) {
         next.line ? next.line.join(',') : null,
         next.lastPlaced,
         next.lastVanished,
+        next.startedAt,
         now,
         you === 'X' ? now : row.seenx,
         you === 'O' ? now : row.seeno,
@@ -367,7 +405,7 @@ async function rematch(env, payload) {
 
   if (readyx === 1 && readyo === 1) {
     await env.DB.prepare(
-      'UPDATE rooms SET board = ?, qx = ?, qo = ?, turn = ?, status = ?, winner = NULL, line = NULL, last_placed = NULL, last_vanished = NULL, version = version + 1, readyx = 0, readyo = 0, updated_at = ? WHERE code = ?'
+      'UPDATE rooms SET board = ?, qx = ?, qo = ?, turn = ?, status = ?, winner = NULL, line = NULL, last_placed = NULL, last_vanished = NULL, started_at = NULL, version = version + 1, readyx = 0, readyo = 0, updated_at = ? WHERE code = ?'
     )
       .bind('---------', '', '', 'X', 'playing', now, code)
       .run();

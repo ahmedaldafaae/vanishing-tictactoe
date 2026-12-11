@@ -56,14 +56,37 @@ function newRoom(code) {
       O: { token: null, ws: null },
     },
     rematch: { X: false, O: false },
+    clock: null,
     createdAt: Date.now(),
     touched: Date.now(),
   };
 }
 
+/** End the round when the clock runs out, and tell both players. */
+function armClock(room) {
+  if (room.clock) {
+    clearTimeout(room.clock);
+    room.clock = null;
+  }
+  const round = room.round;
+  if (round.status !== 'playing' || !round.startedAt) return;
+  const left = core.timeLeft(round, Date.now());
+  room.clock = setTimeout(() => {
+    room.clock = null;
+    if (room.round.status !== 'playing') return;
+    room.round = core.expire(room.round, Date.now());
+    if (room.round.status === 'timeup') {
+      room.rematch = { X: false, O: false };
+      broadcast(room);
+    }
+  }, left + 100);
+  if (room.clock.unref) room.clock.unref();
+}
+
 /** The state one player sees. */
 function stateFor(room, mark) {
-  const round = room.round;
+  const now = Date.now();
+  const round = core.expire(room.round, now);
   const oldest = { X: null, O: null };
   ['X', 'O'].forEach((m) => {
     const queue = round.queues[m];
@@ -80,6 +103,9 @@ function stateFor(room, mark) {
     line: round.line,
     lastPlaced: round.lastPlaced,
     lastVanished: round.lastVanished,
+    startedAt: round.startedAt,
+    timeLeftMs: core.timeLeft(round, now),
+    roundMs: core.ROUND_MS,
     oldest,
     counts: { X: round.queues.X.length, O: round.queues.O.length },
     present: { X: Boolean(room.seats.X.ws), O: Boolean(room.seats.O.ws) },
@@ -216,6 +242,7 @@ function onMove(ws, msg) {
     room.rematch.X = false;
     room.rematch.O = false;
   }
+  armClock(room);
   broadcast(room);
 }
 
@@ -231,6 +258,7 @@ function onRematch(ws) {
   if (room.rematch.X && room.rematch.O) {
     room.round = core.newRound();
     room.rematch = { X: false, O: false };
+    armClock(room);
   }
   broadcast(room);
 }
@@ -302,7 +330,10 @@ const sweeper = setInterval(() => {
   const now = Date.now();
   rooms.forEach((room, code) => {
     const occupied = room.seats.X.ws || room.seats.O.ws;
-    if (!occupied && now - room.touched > ROOM_TTL_MS) rooms.delete(code);
+    if (!occupied && now - room.touched > ROOM_TTL_MS) {
+      if (room.clock) clearTimeout(room.clock);
+      rooms.delete(code);
+    }
   });
 }, 60 * 1000);
 sweeper.unref();

@@ -99,6 +99,13 @@
           <div class="turn-pill x" id="turn-pill" role="status" aria-live="polite">
             <span class="chip x">X</span><span>X's turn</span>
           </div>
+          <span class="timer" id="timer" hidden aria-label="Time left in this round">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="2" />
+              <path d="M12 7.5 V12 l3 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            <span id="timer-value">5:00</span>
+          </span>
         </div>
 
         <div class="players">

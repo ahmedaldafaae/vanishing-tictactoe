@@ -23,6 +23,8 @@
     share: $('#btn-share'),
     back: $('#btn-home'),
     turn: $('#turn-pill'),
+    timer: $('#timer'),
+    timerValue: $('#timer-value'),
     board: $('#board'),
     grid: $('#grid'),
     lineSvg: $('#winline'),
@@ -65,6 +67,8 @@
     overSubBase: '',
     transport: null,
     pollTimer: null,
+    timeLeftMs: null,
+    clockBase: 0,
     busy: false,
     tokens: {},
   };
@@ -346,6 +350,11 @@
       els.turn.innerHTML = '<span>Draw</span>';
       return;
     }
+    if (st.status === 'timeup') {
+      els.turn.classList.add('done');
+      els.turn.innerHTML = '<span>Time up</span>';
+      return;
+    }
 
     var mark = st.turn;
     var mine = S.mode === 'online' && S.you === mark;
@@ -363,7 +372,9 @@
     }
     var other = S.you === 'X' ? 'O' : 'X';
     if (st.status !== 'playing') {
-      els.status.textContent = st.status === 'draw' ? 'Draw.' : st.winner + ' won this round.';
+      if (st.status === 'draw') els.status.textContent = 'Draw.';
+      else if (st.status === 'timeup') els.status.textContent = 'Time up. No three in a row in 5 minutes.';
+      else els.status.textContent = st.winner + ' won this round.';
       return;
     }
     if (!S.present[other]) {
@@ -450,7 +461,7 @@
 
   function renderOverlay() {
     var st = S.state;
-    var ended = st.status === 'won' || st.status === 'draw';
+    var ended = st.status === 'won' || st.status === 'draw' || st.status === 'timeup';
 
     if (!ended) {
       clearTimeout(S.overlayTimer);
@@ -465,7 +476,12 @@
 
     if (S.overlayRound !== key) {
       S.overlayRound = key;
-      if (st.status === 'draw') {
+      if (st.status === 'timeup') {
+        els.overBadge.className = 'badge';
+        els.overBadge.innerHTML = '';
+        els.overTitle.textContent = 'Time up';
+        S.overSubBase = 'No three in a row in 5 minutes.';
+      } else if (st.status === 'draw') {
         els.overBadge.className = 'badge';
         els.overBadge.innerHTML = '';
         els.overTitle.textContent = 'Draw';
@@ -506,6 +522,7 @@
     renderBoard();
     renderPlayers();
     renderTurn();
+    renderTimer();
     renderStatus();
     renderBanner();
     renderOverlay();
@@ -869,7 +886,10 @@
       status: state.status,
       winner: state.winner,
       line: state.line ? state.line.slice() : null,
+      startedAt: state.startedAt || null,
     };
+    S.timeLeftMs = typeof state.timeLeftMs === 'number' ? state.timeLeftMs : null;
+    S.clockBase = Date.now();
     S.oldest = { X: state.oldest.X, O: state.oldest.O };
     S.counts = { X: state.counts.X, O: state.counts.O };
     S.present = { X: state.present.X, O: state.present.O };
@@ -946,6 +966,7 @@
     if (code === 'not-your-turn') return 'Not your turn yet.';
     if (code === 'cell-taken') return 'That cell is taken.';
     if (code === 'round-over') return 'The round is over.';
+    if (code === 'time-up') return 'Time is up for this round.';
     if (code === 'busy') return 'The game is busy. Try again.';
     return 'That move did not work.';
   }
@@ -1097,6 +1118,42 @@
     }
     if (!S.ws) connectWs({ room: S.room, token: tokenFor(S.room), silent: true });
   });
+
+  /* The clock: 5 minutes per round, started by the first mark. */
+  function timeLeftMsNow() {
+    if (!S.state) return null;
+    if (S.mode === 'local') return core.timeLeft(S.state, Date.now());
+    if (typeof S.timeLeftMs !== 'number') return null;
+    return Math.max(0, S.timeLeftMs - (Date.now() - S.clockBase));
+  }
+
+  function renderTimer() {
+    var left = timeLeftMsNow();
+    if (!S.state || left === null || S.state.status !== 'playing') {
+      els.timer.hidden = true;
+      return;
+    }
+    els.timer.hidden = false;
+    var secs = Math.max(0, Math.ceil(left / 1000));
+    var rest = secs % 60;
+    els.timerValue.textContent = Math.floor(secs / 60) + ':' + (rest < 10 ? '0' : '') + rest;
+    els.timer.classList.toggle('low', secs <= 30);
+  }
+
+  setInterval(function () {
+    if (!S.state || S.state.status !== 'playing') return;
+    var left = timeLeftMsNow();
+    if (left === null) return;
+    if (left <= 0) {
+      if (S.mode === 'local') {
+        S.state = core.expire(S.state, Date.now());
+        render();
+        return;
+      }
+      if (S.transport === 'http' && !S.pollTimer && S.mode === 'online' && !S.leaving) pollState();
+    }
+    renderTimer();
+  }, 500);
 
   window.addEventListener('pagehide', function () {
     if (S.mode === 'online' && S.transport === 'http' && S.room && !S.leaving) httpLeave();

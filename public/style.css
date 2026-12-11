@@ -367,7 +367,9 @@ button {
 
 .turn-row {
   display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 8px;
 }
 
 .turn-pill {
@@ -395,6 +397,30 @@ button {
 
 .turn-pill.done {
   color: var(--ink);
+}
+
+.timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--edge);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.timer svg {
+  width: 15px;
+  height: 15px;
+}
+
+.timer.low {
+  color: #ffd166;
+  border-color: rgba(255, 209, 102, 0.45);
 }
 
 .chip {
