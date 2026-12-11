@@ -1,0 +1,14 @@
+# Render Blueprint. Push the repo to GitHub, then use New > Blueprint in Render.
+# Render reads this file and creates the free web service.
+services:
+  - type: web
+    name: vanishing-tictactoe
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

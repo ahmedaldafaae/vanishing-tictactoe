@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#080b12" />
+    <meta name="color-scheme" content="dark" />
+    <meta
+      name="description"
+      content="Vanishing Tic Tac Toe: two players, three in a row, but only three marks stay on the board. The oldest mark fades away."
+    />
+    <title>Vanishing Tic Tac Toe</title>
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icon.svg" />
+    <link rel="apple-touch-startup-image" href="/icon.svg" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Vanishing" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <main id="app">
+      <!-- ---------------------------------------------------------- -->
+      <!-- Home                                                       -->
+      <!-- ---------------------------------------------------------- -->
+      <section class="view home active" id="view-home">
+        <div class="home-inner">
+          <div class="brand">
+            <svg class="logo" viewBox="0 0 100 100" aria-hidden="true">
+              <rect x="4" y="4" width="92" height="92" rx="26" fill="#101a2b" stroke="#1e2c42" />
+              <path d="M30 30 L58 58" stroke="#33e1f2" stroke-width="8" stroke-linecap="round" />
+              <path d="M58 30 L30 58" stroke="#33e1f2" stroke-width="8" stroke-linecap="round" opacity="0.35" />
+              <circle cx="70" cy="70" r="13" fill="none" stroke="#ff6f91" stroke-width="8" />
+            </svg>
+            <h1>Vanishing<br />Tic Tac Toe</h1>
+            <p class="tagline">Three in a row wins. You may keep only three marks.</p>
+          </div>
+
+          <div class="home-actions">
+            <button class="btn primary big" id="btn-create" type="button">Create game</button>
+
+            <form class="join" id="join-form" autocomplete="off">
+              <label for="code-input">Join with a code</label>
+              <div class="join-row">
+                <input
+                  id="code-input"
+                  class="code-input"
+                  name="room"
+                  type="text"
+                  maxlength="5"
+                  inputmode="text"
+                  autocapitalize="characters"
+                  autocorrect="off"
+                  spellcheck="false"
+                  placeholder="ABCDE"
+                  aria-describedby="code-hint"
+                />
+                <button class="btn" id="btn-join" type="submit">Join</button>
+              </div>
+              <span class="sr-only" id="code-hint">A five character game code.</span>
+            </form>
+
+            <button class="btn ghost" id="btn-local" type="button">Play on this device</button>
+
+            <p class="home-msg" id="home-msg" role="status" aria-live="polite"></p>
+          </div>
+
+          <ul class="rules">
+            <li><span class="dot x"></span>Place X or O in an empty cell.</li>
+            <li><span class="dot o"></span>A fourth mark removes your oldest mark.</li>
+            <li><span class="dot line"></span>Three in a row wins the round.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- ---------------------------------------------------------- -->
+      <!-- Game                                                       -->
+      <!-- ---------------------------------------------------------- -->
+      <section class="view game" id="view-game" aria-label="Game">
+        <header class="topbar">
+          <button class="icon-btn" id="btn-home" type="button" aria-label="Leave the game">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M14.5 5 L7.5 12 L14.5 19" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+
+          <button class="room-chip" id="room-chip" type="button" hidden>
+            <span class="room-label">ROOM</span>
+            <span class="room-code" id="room-code">-----</span>
+          </button>
+
+          <span class="mode-chip" id="mode-chip">This device</span>
+
+          <button class="btn small" id="btn-share" type="button" hidden>Share</button>
+        </header>
+
+        <div class="turn-row">
+          <div class="turn-pill x" id="turn-pill" role="status" aria-live="polite">
+            <span class="chip x">X</span><span>X's turn</span>
+          </div>
+        </div>
+
+        <div class="players">
+          <div class="player x" id="p-X">
+            <span class="chip x" aria-hidden="true">X</span>
+            <span class="player-main">
+              <span class="player-name">Player X <span class="you-tag">you</span></span>
+              <span class="hint">no marks yet</span>
+            </span>
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          </div>
+          <div class="player o" id="p-O">
+            <span class="chip o" aria-hidden="true">O</span>
+            <span class="player-main">
+              <span class="player-name">Player O <span class="you-tag">you</span></span>
+              <span class="hint">no marks yet</span>
+            </span>
+            <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          </div>
+        </div>
+
+        <div class="board-wrap">
+          <div class="board" id="board">
+            <div class="grid" id="grid" role="group" aria-label="Game board"></div>
+            <svg class="winline" id="winline" aria-hidden="true">
+              <line id="winline-line" x1="0" y1="0" x2="0" y2="0" />
+            </svg>
+          </div>
+        </div>
+
+        <p class="status" id="status" role="status" aria-live="polite">Tap a cell to place your mark.</p>
+
+        <div class="banner" id="banner" hidden>
+          <span class="banner-text" id="banner-text">Waiting for your friend to join.</span>
+          <span class="banner-actions">
+            <button class="btn small" id="btn-banner-share" type="button">Share code</button>
+            <button class="btn small ghost" id="btn-banner-new" type="button" hidden>New game</button>
+          </span>
+        </div>
+
+        <div class="overlay" id="overlay" hidden>
+          <div class="panel" role="dialog" aria-labelledby="over-title">
+            <div class="panel-head">
+              <div class="badge" id="over-badge"></div>
+              <div class="panel-text">
+                <h2 id="over-title">X wins!</h2>
+                <p id="over-sub">Three in a row.</p>
+              </div>
+            </div>
+            <div class="panel-actions">
+              <button class="btn primary" id="btn-again" type="button">Play again</button>
+              <button class="btn ghost" id="btn-leave" type="button">Leave</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+      </section>
+    </main>
+
+    <noscript>
+      <p style="padding: 24px; font-family: sans-serif">This game needs JavaScript.</p>
+    </noscript>
+
+    <script src="/game-core.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>
